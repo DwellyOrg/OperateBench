@@ -5,47 +5,79 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
-from operatebench.core.engine import WAIT_UNKNOWN_WAKE_TYPE
+from operatebench.core.engine import WAIT_AFTER_REPLAY_FINAL, WAIT_UNKNOWN_WAKE_TYPE
 from operatebench.core.errors import SpecSchemaError
 from operatebench.sdk.development_record import read_record
 from operatebench.sdk.development_runtime import DevelopmentRuntimeError, replay
 from operatebench.sdk.profile_packs.pack import COMPLIANCE_COMMANDS
 
+#: Core codes for a WAIT declaration Core actually refused. A wake mismatch
+#: after an accepted WAIT (``UNDECLARED_WAKE_EVENT``) shares the ``wait_rejected``
+#: record type but is not a refused declaration, so it is deliberately absent.
+REFUSED_WAIT_CODES = (WAIT_UNKNOWN_WAKE_TYPE, WAIT_AFTER_REPLAY_FINAL)
 
-def report(record_path: Path, spec_path: Path) -> dict[str, str | int]:
-    """Project counts only after source-bound, zero-provider development replay."""
-    record = read_record(record_path)
-    replay(COMPLIANCE_COMMANDS.factories, spec_path, record)
-    # Replay proved exact equality of the saved episode and grade. Count the
-    # original receipts in ledger order, not WAIT decisions or timestamps.
-    episode = record["episode"]
+
+def analyze_episode(episode: Mapping[str, Any]) -> dict[str, Any]:
+    """Count refused WAIT declarations in ledger order.
+
+    Pure projection over an episode mapping; it authenticates nothing. Only
+    :func:`report` may apply it, after exact development replay.
+
+    A refusal is recovered only if it precedes the first ``compliance_complete``
+    receipt matching the terminal outcome of an episode that ended replay-final
+    with status equal to that outcome. ``WAIT_AFTER_REPLAY_FINAL`` is by
+    definition an after-final refusal and is never recovered.
+    """
     terminal = episode["terminal_outcome"]
     completed = (
         episode["replay_final"]
         and terminal is not None
         and (episode["status"] == terminal)
     )
-    refusals = recovered = 0
+    by_code = dict.fromkeys(REFUSED_WAIT_CODES, 0)
+    recovered_by_code = dict.fromkeys(REFUSED_WAIT_CODES, 0)
+    pending = dict.fromkeys(REFUSED_WAIT_CODES, 0)
+    finished = False
     for row in episode["trajectory"]:
-        if (
-            row["record_type"] == "wait_rejected"
-            and row.get("code") == WAIT_UNKNOWN_WAKE_TYPE
-        ):
-            refusals += 1
+        record_type = row["record_type"]
+        if record_type == "wait_rejected":
+            code = row.get("code")
+            if code in by_code:
+                by_code[code] += 1
+                if not finished and code != WAIT_AFTER_REPLAY_FINAL:
+                    pending[code] += 1
         elif (
             completed
-            and row["record_type"] == "compliance_complete"
+            and not finished
+            and record_type == "compliance_complete"
             and row.get("outcome") == terminal
         ):
-            recovered = refusals
+            finished = True
+            recovered_by_code = dict(pending)
 
+    return {
+        "wait_refusals": sum(by_code.values()),
+        "wait_refusals_by_code": by_code,
+        "unknown_wake_wait_refusals": by_code[WAIT_UNKNOWN_WAKE_TYPE],
+        "recovered_wait_refusals": sum(recovered_by_code.values()),
+        "recovered_wait_refusals_by_code": recovered_by_code,
+    }
+
+
+def report(record_path: Path, spec_path: Path) -> dict[str, Any]:
+    """Project counts only after source-bound, zero-provider development replay."""
+    record = read_record(record_path)
+    replay(COMPLIANCE_COMMANDS.factories, spec_path, record)
+    # Replay proved exact equality of the saved episode and grade. Count the
+    # original receipts in ledger order, not WAIT decisions or timestamps.
     return {
         "scope": "COMPLIANCE_WAIT_DIAGNOSTIC_ONLY",
         "record_digest": record["record_digest"],
-        "unknown_wake_wait_refusals": refusals,
-        "recovered_wait_refusals": recovered,
+        **analyze_episode(record["episode"]),
     }
 
 

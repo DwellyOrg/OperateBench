@@ -240,13 +240,20 @@ python -m tools.compliance_wait_diagnostic path/to/run.json \
 
 The command requires exact, zero-provider development replay before emitting a
 separate JSON object on stdout, keyed by `record_digest`. It counts each Core
-`wait_rejected` receipt with code `UNKNOWN_WAKE_EVENT_TYPE` once in
-`unknown_wake_wait_refusals`. `recovered_wait_refusals` counts only those
-receipts that precede a matching `compliance_complete` receipt in an episode
-that ends replay-final with status equal to its terminal outcome. Other WAIT
-codes, including a later `UNDECLARED_WAKE_EVENT` after a legal declaration,
-are not counted. A clean run has both counts zero; an interrupted or otherwise
-unresolved run can have refusals but no recoveries. A recovered WAIT does not
-erase independent grading faults. Replay mismatch produces no diagnostic, not
+`wait_rejected` receipt for a refused WAIT declaration once: code
+`UNKNOWN_WAKE_EVENT_TYPE` or `WAIT_AFTER_REPLAY_FINAL`. `wait_refusals` is the
+aggregate and `wait_refusals_by_code` always lists both codes;
+`unknown_wake_wait_refusals` is kept and equals the
+`UNKNOWN_WAKE_EVENT_TYPE` count. `recovered_wait_refusals` (with
+`recovered_wait_refusals_by_code`) counts only refusals that precede the first
+matching `compliance_complete` receipt in an episode that ends replay-final
+with status equal to its terminal outcome. A refusal after that completion,
+including every `WAIT_AFTER_REPLAY_FINAL`, is never recovered; real Compliance
+runs are not expected to produce that code, so its classification is pinned by
+a focused analyzer test. `UNDECLARED_WAKE_EVENT`, a wake mismatch after an
+accepted WAIT, is not a refused declaration and is never counted. A clean run
+has all counts zero; an interrupted or otherwise unresolved run can have
+refusals but no recoveries. A recovered WAIT does not erase independent
+grading faults. Replay mismatch produces no diagnostic, not
 zero counts. The command does not rewrite records or grades and is not an
 official regrade.

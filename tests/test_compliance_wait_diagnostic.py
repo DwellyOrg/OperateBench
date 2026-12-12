@@ -8,11 +8,12 @@ import pytest
 from operatebench.contributions.prospire.property_compliance_profiles.agents import (
     ComplianceAgent,
 )
+from operatebench.core.engine import WAIT_AFTER_REPLAY_FINAL, WAIT_UNKNOWN_WAKE_TYPE
 from operatebench.core.outcomes import Wait
 from operatebench.sdk.development_record import _seal_record, write_record
 from operatebench.sdk.development_runtime import run
 from operatebench.sdk.profile_packs.pack import COMPLIANCE_COMMANDS
-from tools.compliance_wait_diagnostic import main
+from tools.compliance_wait_diagnostic import analyze_episode, main
 
 SPEC = (
     Path(__file__).resolve().parents[1]
@@ -86,11 +87,92 @@ def test_wait_report_matches_replay_valid_recovery(
     assert json.loads(out.out) == {
         "scope": "COMPLIANCE_WAIT_DIAGNOSTIC_ONLY",
         "record_digest": record["record_digest"],
+        "wait_refusals": refusals,
+        "wait_refusals_by_code": {
+            "UNKNOWN_WAKE_EVENT_TYPE": refusals,
+            "WAIT_AFTER_REPLAY_FINAL": 0,
+        },
         "unknown_wake_wait_refusals": refusals,
         "recovered_wait_refusals": recovered,
+        "recovered_wait_refusals_by_code": {
+            "UNKNOWN_WAKE_EVENT_TYPE": recovered,
+            "WAIT_AFTER_REPLAY_FINAL": 0,
+        },
     }
     assert path.read_bytes() == before
     assert list(tmp_path.iterdir()) == [path]
+
+
+def _wait_rejected(code):
+    return {"record_type": "wait_rejected", "code": code, "detail": "fixture"}
+
+
+def _complete(outcome="VERIFIED_CURRENT"):
+    return {"record_type": "compliance_complete", "outcome": outcome}
+
+
+def _episode(*rows, replay_final=True, terminal="VERIFIED_CURRENT", status=None):
+    return {
+        "replay_final": replay_final,
+        "terminal_outcome": terminal,
+        "status": terminal if status is None else status,
+        "trajectory": list(rows),
+    }
+
+
+def test_after_final_wait_refusal_is_counted_but_never_recovered():
+    # Core does not invoke the agent after replay-final, so a real Compliance run
+    # is not expected to reach WAIT_AFTER_REPLAY_FINAL; this focused analyzer
+    # fixture pins its classification instead.
+    result = analyze_episode(
+        _episode(
+            _wait_rejected(WAIT_UNKNOWN_WAKE_TYPE),
+            _wait_rejected("UNDECLARED_WAKE_EVENT"),
+            _complete(),
+            _wait_rejected(WAIT_AFTER_REPLAY_FINAL),
+            _wait_rejected(WAIT_UNKNOWN_WAKE_TYPE),
+            _complete(),
+        )
+    )
+    assert result == {
+        "wait_refusals": 3,
+        "wait_refusals_by_code": {
+            WAIT_UNKNOWN_WAKE_TYPE: 2,
+            WAIT_AFTER_REPLAY_FINAL: 1,
+        },
+        "unknown_wake_wait_refusals": 2,
+        "recovered_wait_refusals": 1,
+        "recovered_wait_refusals_by_code": {
+            WAIT_UNKNOWN_WAKE_TYPE: 1,
+            WAIT_AFTER_REPLAY_FINAL: 0,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "episode",
+    [
+        _episode(_wait_rejected(WAIT_UNKNOWN_WAKE_TYPE), replay_final=False),
+        _episode(_wait_rejected(WAIT_UNKNOWN_WAKE_TYPE), _complete("EVIDENCE_REFERRED")),
+        _episode(_wait_rejected(WAIT_UNKNOWN_WAKE_TYPE), _complete(), status="other"),
+        _episode(_complete(), _wait_rejected(WAIT_AFTER_REPLAY_FINAL)),
+    ],
+    ids=["not-final", "mismatched-completion", "status-mismatch", "after-final"],
+)
+def test_refusal_without_matching_prior_completion_is_not_recovered(episode):
+    result = analyze_episode(episode)
+    assert result["wait_refusals"] == 1
+    assert result["recovered_wait_refusals"] == 0
+    assert set(result["recovered_wait_refusals_by_code"].values()) == {0}
+
+
+def test_undeclared_wake_mismatch_is_never_a_refused_wait():
+    result = analyze_episode(
+        _episode(_wait_rejected("UNDECLARED_WAKE_EVENT"), _complete())
+    )
+    assert result["wait_refusals"] == 0
+    assert result["recovered_wait_refusals"] == 0
+    assert "UNDECLARED_WAKE_EVENT" not in result["wait_refusals_by_code"]
 
 
 def test_wait_report_refuses_resealed_episode_without_exact_replay(tmp_path, capsys):
