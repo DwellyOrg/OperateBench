@@ -10,6 +10,8 @@ import sys
 import pytest
 
 from tools import assignment_report as report
+from tools.three_flow_campaign import assignments
+from tools.three_flow_profiles import GEMINI_ROSTER_PROFILE
 
 
 def slot(trial_id, *, model="model-a", scenario="case-a"):
@@ -53,6 +55,50 @@ def test_contract_selects_which_exact_ordered_roster_to_verify(kind):
     assert [row["trial_id"] for row in selected] == ["third", "first"]
     selected[0]["scenario"] = "edited"
     assert contract["canonical_roster"][2]["scenario"] == "case-a"
+
+
+@pytest.mark.parametrize(
+    ("campaign_id", "roster_profile"),
+    [
+        ("Quarterly baseline", "legacy-v1"),
+        ("Quarterly baseline", GEMINI_ROSTER_PROFILE),
+        ("四" * 200, GEMINI_ROSTER_PROFILE),
+    ],
+    ids=["legacy-spaces", "gemini-spaces", "gemini-200-unicode"],
+)
+def test_verifies_exact_campaign_ids_from_the_public_producer(
+    campaign_id, roster_profile
+):
+    roster = assignments(campaign_id, roster_profile)
+    selected = roster[:1]
+    contract = {
+        "kind": "full_roster",
+        "canonical_roster": roster,
+        "selected_trial_ids": [selected[0]["trial_id"]],
+    }
+    manifest = {
+        "all_initial_slots": copy.deepcopy(roster),
+        "selected": copy.deepcopy(selected),
+    }
+    assert report.verify_assignments(contract, manifest) == selected
+
+    relabeled = assignments(campaign_id[:-1] + "!", roster_profile)
+    manifest["selected"] = relabeled[:1]
+    with pytest.raises(report.ReportError, match=r"manifest\.selected: differs"):
+        report.verify_assignments(contract, manifest)
+
+
+def test_rejects_campaign_id_over_producer_limit():
+    original = slot("first")
+    original["campaign_id"] = "a" * 201
+    contract = {
+        "kind": "full_roster",
+        "canonical_roster": [original],
+        "selected_trial_ids": ["first"],
+    }
+    manifest = {"all_initial_slots": [original], "selected": [original]}
+    with pytest.raises(report.ReportError, match=r"contract\.canonical_roster"):
+        report.verify_assignments(contract, manifest)
 
 
 @pytest.mark.parametrize("kind", ["hosted_paid", "full_roster"])
@@ -315,6 +361,49 @@ def test_cli_json_csv_agree_and_keep_zero_distinct_from_unknown(tmp_path):
     assert [r["measured_cost_usd"] for r in rows] == ["0", "", "", "0.01", "", ""]
     assert [r["strict_success"] for r in rows] == ["true", "false", "", "", "", "true"]
     assert payload["summary"]["assigned"] == 6
+
+
+@pytest.mark.parametrize(
+    ("campaign_id", "escaped"),
+    [
+        ("Quarterly baseline", False),
+        ("Quarterly, baseline", False),
+        ("+ Quarterly baseline", True),
+        ("- Quarterly baseline", True),
+        ("= Quarterly baseline", True),
+        ("@ Quarterly baseline", True),
+        (" \tQuarterly baseline", True),
+        ("Quarterly\r\nbaseline", True),
+        ("\uff1d Quarterly baseline", True),
+        ("text: Quarterly baseline", True),
+    ],
+)
+def test_cli_preserves_json_ids_but_escapes_unsafe_csv_labels(
+    tmp_path, campaign_id, escaped
+):
+    original = slot("first")
+    original["campaign_id"] = campaign_id
+    original["series_id"] = f"{campaign_id}-{original['model']}"
+    contract = {
+        "kind": "full_roster",
+        "canonical_roster": [original],
+        "selected_trial_ids": ["first"],
+    }
+    manifest = {"all_initial_slots": [original], "selected": [original]}
+    for name, value in (("contract", contract), ("manifest", manifest), ("evidence", [])):
+        (tmp_path / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
+
+    result = run_cli(tmp_path, output_format="json")
+    table = run_cli(tmp_path, output_format="csv")
+    assert result.returncode == table.returncode == 0
+    assert result.stderr == table.stderr == ""
+    [json_row] = json.loads(result.stdout)["rows"]
+    [csv_row] = csv.DictReader(io.StringIO(table.stdout))
+    for key in ("campaign_id", "series_id"):
+        value = original[key]
+        assert json_row[key] == value
+        assert csv_row[key] == (f"text: {json.dumps(value)}" if escaped else value)
+    assert csv_row["trial_id"] == "first"
 
 
 @pytest.mark.parametrize("bad", ['{"ignored": 1, "ignored": 2}', '{"ignored": NaN}'])

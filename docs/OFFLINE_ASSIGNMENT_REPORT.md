@@ -27,9 +27,13 @@ or `build_report(contract, manifest, evidence)` for the same report as the JSON 
   `mode` and other outer metadata are not authority and do not select a layout.
   Do not derive the contract from the manifest being checked.
 - **Assignments:** Each slot has exactly the fields shown below, plus optional
-  `series_id`. Identifiers start with an ASCII letter or digit and may also
-  contain `. _ : / @ + -` (no spaces). `repetition` is a positive JSON integer;
-  `rerun_of` must be `null`. Correction and rerun slots are out of scope.
+  `series_id`. `campaign_id` is a nonempty string of up to 200 characters, as in
+  the public campaign budget. Other identifiers start with an ASCII letter or
+  digit and may also contain `. _ : / @ + -` (no spaces). `series_id` may also
+  be the exact `<campaign_id>-<model>` value emitted by the Gemini roster.
+  IDs are compared exactly, without trimming or normalization. `repetition` is
+  a positive JSON integer; `rerun_of` must be `null`. Correction and rerun slots
+  are out of scope.
 - **Evidence:** Supply an array of already-reviewed records with the four fields
   shown below and a complete copy of the selected assignment in each. Duplicate
   or nonmatching records are errors. Status is `scored`, `technical_ungraded`, or
@@ -79,3 +83,11 @@ zero stays `0`. `paired_eligible` is secondary: a flow/scenario/repetition is
 eligible only when every selected provider/model cohort has a scored row for it
 and there are at least two such cohorts. It never filters the primary report
 or implies that runs are comparable.
+
+JSON preserves the exact IDs. In comma-delimited CSV, `campaign_id` and
+`series_id` are written unchanged if they start with an ASCII letter or digit,
+contain only printable characters, and do not start with `text: ` (including
+its trailing space). Otherwise the cell contains `text: ` followed by a JSON
+string literal, so the value starts with text rather than a spreadsheet
+formula or control prefix. A CSV reader can recover the original ID by
+JSON-decoding the suffix of a cell with that prefix.

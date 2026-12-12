@@ -20,6 +20,7 @@ _SLOT_FIELDS = {*_ID_FIELDS, "repetition", "rerun_of"}
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]*")
 _COST = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
 _MAX_INPUT_BYTES = 8 * 1024 * 1024
+_MAX_CAMPAIGN_ID_LENGTH = 200  # Matches CampaignBudget's public campaign ID bound.
 
 
 class ReportError(ValueError):
@@ -59,8 +60,18 @@ def _slot(value: object, location: str) -> Assignment:
     if (
         type(value) is not dict
         or not _SLOT_FIELDS <= value.keys() <= _SLOT_FIELDS | {"series_id"}
-        or not all(_identifier(value[key]) for key in _ID_FIELDS)
-        or ("series_id" in value and not _identifier(value["series_id"]))
+        or type(value["campaign_id"]) is not str
+        or not 1 <= len(value["campaign_id"]) <= _MAX_CAMPAIGN_ID_LENGTH
+        or not all(_identifier(value[key]) for key in _ID_FIELDS[1:])
+        or (
+            "series_id" in value
+            and not _identifier(value["series_id"])
+            # The public Gemini roster derives series IDs from the campaign and model.
+            and not (
+                type(value["series_id"]) is str
+                and value["series_id"] == f"{value['campaign_id']}-{value['model']}"
+            )
+        )
         or type(value["repetition"]) is not int
         or value["repetition"] < 1
         or value["rerun_of"] is not None
@@ -237,6 +248,21 @@ def _read_json(path: Path, label: str) -> object:
         raise ReportError(f"{label}: expected a readable UTF-8 JSON file") from None
 
 
+def _csv_label(value: str) -> str:
+    # Start with known text rather than relying on CSV quoting or a spreadsheet
+    # to retain an apostrophe. Reserve the prefix so the projection is reversible.
+    prefix = "text: "
+    first = value[0]
+    if (
+        first.isascii()
+        and first.isalnum()
+        and value.isprintable()
+        and not value.startswith(prefix)
+    ):
+        return value
+    return prefix + json.dumps(value)
+
+
 def _write_csv(rows: list[Row]) -> None:
     columns: tuple[str, ...] = (
         *_ID_FIELDS,
@@ -248,15 +274,19 @@ def _write_csv(rows: list[Row]) -> None:
         "measured_cost_usd",
         "paired_eligible",
     )
-    writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
+    writer: csv.DictWriter[str] = csv.DictWriter(
+        sys.stdout, fieldnames=columns, lineterminator="\n"
+    )
     writer.writeheader()
     for row in rows:
-        writer.writerow(
-            {
-                key: ("true" if value else "false") if type(value) is bool else value
-                for key, value in row.items()
-            }
-        )
+        values = {
+            key: ("true" if value else "false") if type(value) is bool else value
+            for key, value in row.items()
+        }
+        values["campaign_id"] = _csv_label(row["campaign_id"])
+        if "series_id" in row:
+            values["series_id"] = _csv_label(row["series_id"])
+        writer.writerow(values)
 
 
 def main(argv: list[str] | None = None) -> int:
