@@ -254,7 +254,7 @@ def _csv_label(value: str) -> str:
     prefix = "text: "
     first = value[0]
     if (
-        first.isascii()
+        value.isascii()
         and first.isalnum()
         and value.isprintable()
         and not value.startswith(prefix)

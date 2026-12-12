@@ -4,6 +4,7 @@ import copy
 import csv
 import io
 import json
+import os
 import subprocess
 import sys
 
@@ -335,6 +336,7 @@ def run_cli(tmp_path, *, output_format):
             output_format,
         ],
         capture_output=True,
+        env={**os.environ, "PYTHONIOENCODING": "ascii"},
         text=True,
         check=False,
     )
@@ -368,6 +370,7 @@ def test_cli_json_csv_agree_and_keep_zero_distinct_from_unknown(tmp_path):
     [
         ("Quarterly baseline", False),
         ("Quarterly, baseline", False),
+        ("Baseline \u56db", True),
         ("+ Quarterly baseline", True),
         ("- Quarterly baseline", True),
         ("= Quarterly baseline", True),
@@ -403,6 +406,8 @@ def test_cli_preserves_json_ids_but_escapes_unsafe_csv_labels(
         value = original[key]
         assert json_row[key] == value
         assert csv_row[key] == (f"text: {json.dumps(value)}" if escaped else value)
+        if escaped:
+            assert json.loads(csv_row[key].removeprefix("text: ")) == value
     assert csv_row["trial_id"] == "first"
 
 

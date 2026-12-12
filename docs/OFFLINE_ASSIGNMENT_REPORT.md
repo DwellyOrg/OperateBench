@@ -86,8 +86,9 @@ or implies that runs are comparable.
 
 JSON preserves the exact IDs. In comma-delimited CSV, `campaign_id` and
 `series_id` are written unchanged if they start with an ASCII letter or digit,
-contain only printable characters, and do not start with `text: ` (including
-its trailing space). Otherwise the cell contains `text: ` followed by a JSON
-string literal, so the value starts with text rather than a spreadsheet
-formula or control prefix. A CSV reader can recover the original ID by
-JSON-decoding the suffix of a cell with that prefix.
+contain only printable ASCII characters, and do not start with `text: `
+(including its trailing space). Otherwise the cell contains `text: ` followed
+by an ASCII-escaped JSON string literal. This keeps the CSV writable under
+ASCII stdout and prevents these cells from starting with a spreadsheet formula
+or control prefix. A CSV reader can recover the original ID by JSON-decoding
+the suffix of a cell with that prefix.
