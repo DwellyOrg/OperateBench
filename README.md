@@ -464,6 +464,8 @@ alone is not proof of benchmark validity.
   evaluator versions; correction, regrade and rerun rules.
 - [docs/HISTORICAL_RUNTIME.md](docs/HISTORICAL_RUNTIME.md) — exact-source offline
   historical fixture generation, provisioning requirements and runtime refusal.
+- [docs/OFFLINE_ASSIGNMENT_REPORT.md](docs/OFFLINE_ASSIGNMENT_REPORT.md) — verify
+  pinned assignment rosters and summarize reviewed evidence offline.
 - [docs/CORRECTIONS.md](docs/CORRECTIONS.md) — dated correction records and their
   explicit comparability action.
 - [docs/CONTRIBUTING_OPERATIONS.md](docs/CONTRIBUTING_OPERATIONS.md) — how a
