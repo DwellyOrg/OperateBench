@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from operatebench.core.engine import WAIT_AFTER_REPLAY_FINAL, WAIT_UNKNOWN_WAKE_TYPE
-from operatebench.core.errors import SpecSchemaError
+from operatebench.core.errors import SpecSchemaError, WaitContractError
 from operatebench.sdk.development_record import read_record
 from operatebench.sdk.development_runtime import DevelopmentRuntimeError, replay
 from operatebench.sdk.profile_packs.pack import COMPLIANCE_COMMANDS
@@ -70,8 +70,16 @@ def analyze_episode(episode: Mapping[str, Any]) -> dict[str, Any]:
 
 def report(record_path: Path, spec_path: Path) -> dict[str, Any]:
     """Project counts only after source-bound, zero-provider development replay."""
-    record = read_record(record_path)
-    replay(COMPLIANCE_COMMANDS.factories, spec_path, record)
+    try:
+        record = read_record(record_path)
+    except WaitContractError as exc:
+        raise DevelopmentRuntimeError("invalid recorded WAIT") from exc
+    try:
+        replay(COMPLIANCE_COMMANDS.factories, spec_path, record)
+    except OverflowError as exc:
+        # A positive WAIT fallback can still exceed the simulated clock's
+        # range. Do not infer the overflow's source or count an incomplete replay.
+        raise DevelopmentRuntimeError("numeric overflow during replay") from exc
     # Replay proved exact equality of the saved episode and grade. Count the
     # original receipts in ledger order, not WAIT decisions or timestamps.
     return {

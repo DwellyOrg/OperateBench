@@ -1,10 +1,13 @@
 """Exercise the report on fresh, exactly replayable Compliance runs."""
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from operatebench.agents.transport import content_digest
 from operatebench.contributions.prospire.property_compliance_profiles.agents import (
     ComplianceAgent,
 )
@@ -15,9 +18,9 @@ from operatebench.sdk.development_runtime import run
 from operatebench.sdk.profile_packs.pack import COMPLIANCE_COMMANDS
 from tools.compliance_wait_diagnostic import analyze_episode, main
 
+ROOT = Path(__file__).resolve().parents[1]
 SPEC = (
-    Path(__file__).resolve().parents[1]
-    / "examples/contributions/prospire/property_compliance_profiles/operation.yaml"
+    ROOT / "examples/contributions/prospire/property_compliance_profiles/operation.yaml"
 )
 
 
@@ -191,3 +194,52 @@ def test_wait_report_refuses_resealed_episode_without_exact_replay(tmp_path, cap
     assert out.out == ""
     assert "recomputed full episode differs" in out.err
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"fallback_after_minutes": 0}, "invalid recorded WAIT"),
+        ({"fallback_after_minutes": -1}, "invalid recorded WAIT"),
+        (
+            {"wake_on": [], "fallback_after_minutes": None},
+            "invalid recorded WAIT",
+        ),
+        ({"fallback_after_minutes": 10**10}, "numeric overflow during replay"),
+    ],
+    ids=["zero-fallback", "negative-fallback", "no-wake-or-fallback", "clock-overflow"],
+)
+def test_wait_cli_refuses_invalid_saved_wait(tmp_path, changes, reason):
+    record = run(COMPLIANCE_COMMANDS.factories, SPEC, "EN_normal", "reference")
+    record.pop("record_digest")
+    outcome = next(
+        row["outcome"] for row in record["decisions"] if row["outcome"]["kind"] == "WAIT"
+    )
+    outcome.update(changes)
+    # Bypass the validating writer so the CLI reads the malformed, checksummed tape.
+    record["record_digest"] = content_digest(record)
+    path = tmp_path / "episode.json"
+    before = json.dumps(record).encode("utf-8")
+    path.write_bytes(before)
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "tools.compliance_wait_diagnostic",
+            str(path),
+            "--spec",
+            str(SPEC),
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr == f"Compliance WAIT diagnostic refused: {reason}\n"
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
