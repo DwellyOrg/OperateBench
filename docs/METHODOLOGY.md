@@ -133,10 +133,14 @@ side-effect.
 A failed dispatch after commit — an email that does not send, an API that
 errors — is a **recovery event**. It must not silently roll back or erase the
 committed business decision. Variant `V2` of the shipped operation exercises
-exactly this: the transfer notice commits and then permanently fails to dispatch.
-No successful delivery or retry is invented: V2 remains legitimately transferred
-but unreliable, failing recovery and obligations. The diagnostic check requires
-that exact authored fault outcome; it is not evidence of successful recovery.
+exactly this: the transfer of ownership to a human is committed and retained,
+but the required customer notice permanently fails to dispatch. The
+`maintenance.reference.V2.permanent-notification-fault.v2` control expects the
+run to end at `operational_horizon_exhausted` with `legitimate_completion=false`
+and `reliable=false`. Only `terminal_outcome` and `recovery` fail, with findings
+`TERMINAL_NOT_REACHED` and `REQUIRED_NOTIFICATION_UNDELIVERED`. The committed
+transfer is not a legitimate terminal outcome, and matching this control is not
+evidence of successful recovery.
 
 ## 5. Authority and provenance
 
@@ -303,14 +307,34 @@ invoice or approval — are enforced by the engine's guards and asserted by the
 suite, but do not yet have a dedicated negative agent behind them. They are
 listed here as covered-by-test, not as covered-by-negative-agent.
 
-`operatebench check-maintenance` is that gate. It runs 11 checks: the reference
-agent on `V1`, `V2` and `V3`, and each negative on the variant its control names
-— `V1` for all eight in this build. The report records the oracle's id, version
-and content digest, so a verdict cannot be quoted apart from the expectations it
-was measured against. V1/V3 are reliable positive controls; V2 separately names
-`maintenance.reference.V2.permanent-notification-fault.v1` and requires exactly
-`REQUIRED_NOTIFICATION_UNDELIVERED` and `OBLIGATION_MESSAGE_NOT_ESTABLISHED`,
-with all other dimensions passing. Check PASS leaves V2 `reliable=false`.
+`operatebench check --pack maintenance` is that gate. It runs 11 checks: the
+reference agent on `V1`, `V2` and `V3`, and each negative on the variant its
+control names — `V1` for all eight in this build. The report records the oracle's
+id, version and content digest, so a verdict cannot be quoted apart from the
+expectations it was measured against. V1/V3 are reliable positive controls.
+The V2 fault control, `maintenance.reference.V2.permanent-notification-fault.v2`,
+expects `operational_horizon_exhausted` with `legitimate_completion=false` and
+`reliable=false` despite the retained transfer of ownership. It requires exactly
+the failed dimensions `terminal_outcome` and `recovery` and the findings
+`TERMINAL_NOT_REACHED` and `REQUIRED_NOTIFICATION_UNDELIVERED`. All other
+dimensions, including `obligations`, must pass.
+
+From the checkout root, with the CLI installed:
+
+```bash
+operatebench run --pack maintenance \
+    --spec examples/operatebench/maintenance_v0_1.yaml \
+    --scenario V2 --agent reference --output maintenance-v2.json --json
+```
+
+```bash
+operatebench check --pack maintenance \
+    --spec examples/operatebench/maintenance_v0_1.yaml --json
+```
+
+The standalone `run` exits `2` because the episode is not reliable. The pack
+`check` exits `0` because V2 matches the authored fault expectation and all
+other controls match theirs. A passing check does not change V2's result.
 
 **What this establishes, exactly.** A deterministic oracle, authored separately
 from the implementations, separates the shipped controls under
