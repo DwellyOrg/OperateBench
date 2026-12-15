@@ -92,3 +92,60 @@ by an ASCII-escaped JSON string literal. This keeps the CSV writable under
 ASCII stdout and prevents these cells from starting with a spreadsheet formula
 or control prefix. A CSV reader can recover the original ID by JSON-decoding
 the suffix of a cell with that prefix.
+
+## Same44 qualification: three synthetic cases, not historical replay
+
+From the root of a clean Git checkout on Linux, first install the lockfile
+versions (`uv sync --frozen --python 3.11`). Then run:
+
+```sh
+uv run --offline --frozen --python 3.11 pytest -q -s tests/test_same44_public_qualification.py
+```
+
+This test generates fresh evidence in pytest's temporary directory. It selects
+three original slots from the public 44-case surface (`maintenance/V1`,
+`commerce/UK_NORMAL`, `compliance/EN_normal`) and runs them through the real
+OpenAI SDK with an in-process reference mock. It requires no credentials or
+provider calls; Python socket connects and DNS lookup are blocked during the
+test. Dependency installation on an uncached host is a separate step.
+
+The test uses a roster digest and selection pinned independently of the
+produced manifest. It calls `replay_trial` with the saved Trial binding and the
+closure's record digest; playback reconstructs the episode and reruns the
+original evaluator. Each mock response's usage is reconciled with its recorded
+turn and journal settlement at fixed synthetic rates, then checked against the
+trial and campaign totals. The resulting evidence feeds the existing assignment
+report. The test also checks that a reordered selection and an altered grade
+with a recomputed record digest are refused. Expect three scored mock cases and
+zero provider calls. No raw request, response, tape or journal content is printed.
+The replay path is qualified only for the public producer's current record
+format and source/spec bindings. The assignment report does not verify custody,
+replay records or calculate tariffs. Do not feed another producer's format or
+an aggregate scorecard into the proof as a substitute for its original reader.
+
+### Inputs still required for exact historical replay
+
+For one complete approved historical observation, the minimum disclosure is:
+
+- The exact runnable source and adapter (including any overlay), dependency and
+  runtime identities, scenario fixtures, evaluator identity, and requested and
+  observed provider settings where recorded. A public base alone is not a pin for
+  the executed overlay.
+- The complete ordered 44-case selection and its canonical roster contract,
+  chosen for the actual producer layout. Bind each case to its Trial, record
+  digest, decision tape and request identities, events/outcome, and original
+  evaluation. Retain every ungraded attempt and its disposition without inventing
+  a tape, grade, or observation where none exists.
+- The attempt-level usage ledger with revisions or IDs for tariff categories,
+  rates and applicable assumptions, plus measured versus unknown exposure and
+  the estimate's inclusion rules. A paid estimate cannot be recovered from an
+  aggregate total or from mock rates.
+
+Approve the exact bytes for release before linking a historical bundle from a
+results row. Omit restricted fields only if the resulting bundle still passes
+the original bindings and reproduces the original episode and grade; never
+rewrite pins to disguise changes to replay- or grade-bearing data. If a necessary
+redaction changes that evidence, label the resulting run a **reconstruction**.
+The synthetic qualification does not validate any hosted transport, historical
+observation, ungraded attempt, or real tariff. Exact replay tests determinism and
+consistency, not provider authorship, independent attestation, or invoice accuracy.
