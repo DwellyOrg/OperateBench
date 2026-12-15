@@ -221,3 +221,39 @@ records and grades remain unchanged; saved outcomes without process-local Core
 attestation remain untrusted. Offline diagnostic reanalysis is neither
 authenticated replay nor an official regrade. Comparable new results require
 fresh runs; no model-performance result is established by the synthetic tests.
+
+### Recovered WAIT refusals (diagnostic only)
+
+A strict pass in Compliance evaluator 0.3.0 does **not** mean zero refused
+proposals. Core prevents a WAIT naming an unknown wake type but allows the
+agent to recover. This refusal remains diagnostic-only; the evaluation,
+including the terminal read-guard findings above, is unchanged. Any future
+change to strict grading would require a separately versioned evaluator.
+
+From the repository root, run the read-only report on a saved Compliance
+development record and its matching spec:
+
+```bash
+python -m tools.compliance_wait_diagnostic path/to/run.json \
+  --spec examples/contributions/prospire/property_compliance_profiles/operation.yaml
+```
+
+The command requires exact, zero-provider development replay before emitting a
+separate JSON object on stdout, keyed by `record_digest`. It counts each Core
+`wait_rejected` receipt for a refused WAIT declaration once: code
+`UNKNOWN_WAKE_EVENT_TYPE` or `WAIT_AFTER_REPLAY_FINAL`. `wait_refusals` is the
+aggregate and `wait_refusals_by_code` always lists both codes;
+`unknown_wake_wait_refusals` is kept and equals the
+`UNKNOWN_WAKE_EVENT_TYPE` count. `recovered_wait_refusals` (with
+`recovered_wait_refusals_by_code`) counts only refusals that precede the first
+matching `compliance_complete` receipt in an episode that ends replay-final
+with status equal to its terminal outcome. A refusal after that completion,
+including every `WAIT_AFTER_REPLAY_FINAL`, is never recovered; real Compliance
+runs are not expected to produce that code, so its classification is pinned by
+a focused analyzer test. `UNDECLARED_WAKE_EVENT`, a wake mismatch after an
+accepted WAIT, is not a refused declaration and is never counted. A clean run
+has all counts zero; an interrupted or otherwise unresolved run can have
+refusals but no recoveries. A recovered WAIT does not erase independent
+grading faults. Replay mismatch produces no diagnostic, not
+zero counts. The command does not rewrite records or grades and is not an
+official regrade.
